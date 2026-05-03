@@ -4,10 +4,12 @@ using System.Linq;
 using UnityEngine.Rendering;
 using System;
 using UnityEngine.SceneManagement;
+using static Deferred.RenderingUtils;
 
 [assembly: AssemblyVersion("1.3.4")]
 [assembly: KSPAssemblyDependency("0Harmony", 0, 0)]
 [assembly: KSPAssemblyDependency("Shabby", 0, 0)]
+
 namespace Deferred
 {
     [KSPAddon(KSPAddon.Startup.MainMenu, true)]
@@ -29,8 +31,9 @@ namespace Deferred
             QualitySettings.pixelLightCount = Math.Max(GameSettings.LIGHT_QUALITY, 64);
 
             if (settings.useDitheredTransparency)
-            { 
-                Shader.SetGlobalTexture("_DeferredDitherBlueNoise", ShaderLoader.LoadedTextures["DeferredDitherBlueNoise"]);
+            {
+                Shader.SetGlobalTexture("_DeferredDitherBlueNoise",
+                    ShaderLoader.LoadedTextures["DeferredDitherBlueNoise"]);
                 Shader.SetGlobalInt("_DeferredUseDitheredTransparency", 1);
             }
             else
@@ -42,7 +45,8 @@ namespace Deferred
 
         private void HandleCameras()
         {
-            firstLocalCamera = RenderingUtils.FindCamera(RenderingUtils.IsUnifiedCameraMode() ? "Camera 00" : "Camera 01");
+            firstLocalCamera =
+                RenderingUtils.FindCamera(RenderingUtils.IsUnifiedCameraMode() ? "Camera 00" : "Camera 01");
             nearCamera = RenderingUtils.FindCamera("Camera 00");
             scaledCamera = RenderingUtils.FindCamera("Camera ScaledSpace");
             editorCamera = RenderingUtils.FindCamera("Main Camera");
@@ -70,7 +74,8 @@ namespace Deferred
 
                 if (forwardRenderingCompatibility == null)
                 {
-                    forwardRenderingCompatibility = firstLocalCamera.gameObject.AddComponent<ForwardRenderingCompatibility>();
+                    forwardRenderingCompatibility =
+                        firstLocalCamera.gameObject.AddComponent<ForwardRenderingCompatibility>();
                     forwardRenderingCompatibility.Init(15);
                 }
 
@@ -82,12 +87,13 @@ namespace Deferred
                 }
 
                 if (settings.useScreenSpaceReflections && RenderingUtils.IsUnifiedCameraMode())
-                { 
+                {
                     var screenSpaceReflections = firstLocalCamera.GetComponent<ScreenSpaceReflections>();
 
                     if (screenSpaceReflections == null)
                     {
-                        firstLocalCamera.gameObject.AddComponent<ScreenSpaceReflections>().Init(settings.useHalfResolutionScreenSpaceReflections);
+                        firstLocalCamera.gameObject.AddComponent<ScreenSpaceReflections>()
+                            .Init(settings.useHalfResolutionScreenSpaceReflections);
                     }
                 }
             }
@@ -105,7 +111,8 @@ namespace Deferred
 
                 if (forwardRenderingCompatibility == null)
                 {
-                    forwardRenderingCompatibility = scaledCamera.gameObject.AddComponent<ForwardRenderingCompatibility>();
+                    forwardRenderingCompatibility =
+                        scaledCamera.gameObject.AddComponent<ForwardRenderingCompatibility>();
                     forwardRenderingCompatibility.Init(10);
                 }
 
@@ -134,7 +141,7 @@ namespace Deferred
                 if (reflectionProbe != null)
                 {
                     var probeComponent = reflectionProbe.probeComponent;
-                    if  (probeComponent != null)
+                    if (probeComponent != null)
                     {
                         float size = Mathf.Max(1000000f, probeComponent.size.x);
                         probeComponent.size = new Vector3(size, size, size);
@@ -162,7 +169,6 @@ namespace Deferred
             {
                 FlightCamera.fetch.reflectionProbe.OnSettingsUpdate();
             }
-
         }
 
         private void EnableDeferredShadingOnCamera(Camera camera)
@@ -213,13 +219,12 @@ namespace Deferred
 
                 mat.renderQueue = originalRenderqueue;
 
-                
+
                 if (mat.shader.name.Contains("KSP/Scenery/Decal/Blended"))
                 {
                     // Fix the fake AO on the VAB that is visible through clouds
                     mat.renderQueue = 2700;
                 }
-                
             }
         }
 
@@ -290,6 +295,32 @@ namespace Deferred
                 }
             }
         }
+        
+        public void ReloadShaderDebugMode()
+        {
+            if (!RenderingUtils.IsUnifiedCameraMode() && nearCamera != null)
+            {
+                ReloadShaderDebugMode(nearCamera);
+            }
+
+            ReloadShaderDebugMode(firstLocalCamera);
+            ReloadShaderDebugMode(scaledCamera);
+            ReloadShaderDebugMode(internalCamera);
+            ReloadShaderDebugMode(editorCamera);
+        }
+
+        private void ReloadShaderDebugMode(Camera camera)
+        {
+            if (camera != null)
+            {
+                var debugScript = camera.GetComponent<GBufferDebug>();
+
+                if (debugScript != null)
+                {
+                    debugScript.ReloadeShader();
+                }
+            }
+        }
 
         private void Start()
         {
@@ -306,12 +337,69 @@ namespace Deferred
             OnSceneLoaded(new Scene(), LoadSceneMode.Single);
 
             KSCModelNormalsFixer.FixKSCModels();
+
+            Camera.onPreRender += OnCameraPreRender;
+        }
+
+        void OnCameraPreRender(Camera cam)
+        {
+            if (cam == null) return;
+
+            Shader.SetGlobalMatrix("_ViewMatrix", cam.worldToCameraMatrix);
+            Shader.SetGlobalMatrix("_ProjMatrix", cam.projectionMatrix);
+            Shader.SetGlobalMatrix("_InvProjMatrix", cam.projectionMatrix.inverse);
+
+            Shader.SetGlobalMatrix("_InvViewMatrix", cam.cameraToWorldMatrix);
+            Shader.SetGlobalVector("_CameraPos", cam.transform.position);
+
+            var textureSpaceProjectionMatrix = new Matrix4x4();
+            textureSpaceProjectionMatrix.SetRow(0, new Vector4(0.5f, 0f, 0f, 0.5f));
+            textureSpaceProjectionMatrix.SetRow(1, new Vector4(0f, 0.5f, 0f, 0.5f));
+
+            bool isVRRightEye = cam.stereoActiveEye == Camera.MonoOrStereoscopicEye.Right;
+
+            if (SystemInfo.graphicsDeviceVersion.Contains("OpenGL"))
+            {
+                // OpenGL depth is -1 to 1, normalize it to match what is stored in depth texture when tracing
+                textureSpaceProjectionMatrix.SetRow(2, new Vector4(0f, 0f, 0.5f, 0.5f));
+            }
+            else
+            {
+                textureSpaceProjectionMatrix.SetRow(2, new Vector4(0f, 0f, 1f, 0f));
+            }
+
+            textureSpaceProjectionMatrix.SetRow(3, new Vector4(0f, 0f, 0f, 1f));
+
+            Matrix4x4 cameraProjectionMatrix;
+
+            if (VREnabled())
+                cameraProjectionMatrix =
+                    cam.GetStereoProjectionMatrix(isVRRightEye
+                        ? Camera.StereoscopicEye.Right
+                        : Camera.StereoscopicEye.Left);
+            //cameraProjectionMatrix = targetCamera.GetStereoNonJitteredProjectionMatrix(isVRRightEye ? Camera.StereoscopicEye.Right : Camera.StereoscopicEye.Left);
+            else
+                cameraProjectionMatrix = cam.projectionMatrix;
+            //cameraProjectionMatrix = targetCamera.nonJitteredProjectionMatrix;
+
+            Matrix4x4 projectionMatrix = GL.GetGPUProjectionMatrix(cameraProjectionMatrix, false);
+            textureSpaceProjectionMatrix *= projectionMatrix;
+
+            Shader.SetGlobalMatrix("_CustomProjMatrix", textureSpaceProjectionMatrix);
+            Shader.SetGlobalMatrix("_ViewProjMatrix", cam.projectionMatrix * cam.worldToCameraMatrix);
+
+            //Debug.Log($"[Deferred] Late Update camera pos {firstLocalCamera.transform.position}");
         }
 
         public void OnDestroy()
         {
-            try { StopAllCoroutines(); }
-            catch (Exception) { }
+            try
+            {
+                StopAllCoroutines();
+            }
+            catch (Exception)
+            {
+            }
 
             GameEvents.OnCameraChange.Remove(OnCameraChange);
 
@@ -331,7 +419,8 @@ namespace Deferred
 
         void OnGUI()
         {
-            bool guiKeyPressed = Input.GetKey(settings.guiModifierKey1) && Input.GetKey(settings.guiModifierKey2) && Input.GetKey(settings.guiKey);
+            bool guiKeyPressed = Input.GetKey(settings.guiModifierKey1) && Input.GetKey(settings.guiModifierKey2) &&
+                                 Input.GetKey(settings.guiKey);
 
             if (!guiKeyWasPressed && guiKeyPressed)
             {
@@ -354,6 +443,16 @@ namespace Deferred
             if (GUILayout.Button(gbufferDebugModeEnabled ? "Disable" : "Enable"))
             {
                 ToggleDebugMode();
+            }
+
+            if (GUILayout.Button("Reload Shader"))
+            {
+                Debug.Log($"[Deferred] Reload shaders");
+                
+                ShaderLoader.Reload();
+                SetupCustomLightingAndAmbientShaders(settings);
+                ReplaceIncompatibleShadersInExistingMaterials();
+                ReloadShaderDebugMode();
             }
 
             if (gbufferDebugModeEnabled)

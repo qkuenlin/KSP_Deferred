@@ -41,10 +41,87 @@ CGPROGRAM
 #include "UnityGBuffer.cginc"
 #include "UnityStandardBRDF.cginc"
 #include "../IsNan.cginc"
+#include "../Replaced Shaders/NoiseSimplex.cginc"
+#include "../SSR/HiZTracing.cginc"
 
 sampler2D _CameraGBufferTexture0;
 sampler2D _CameraGBufferTexture1;
 sampler2D _CameraGBufferTexture2;
+
+float4x4 _ViewMatrix;
+float4x4 _ProjMatrix;
+float4x4 _InvViewMatrix;
+float4x4 _InvProjMatrix;
+
+float3 _CameraPos;
+
+float4x4 _CustomProjMatrix;
+float4x4 _ViewProjMatrix;
+
+float bayer4x4(float2 pixel)
+{
+    int x = (int)pixel.x % 4;
+    int y = (int)pixel.y % 4;
+    int index = x + y * 4;
+
+    float dither[16] = {
+        0,  8,  2, 10,
+        12, 4, 14, 6,
+        3, 11, 1,  9,
+        15, 7, 13, 5
+    };
+
+    return dither[index] / 16.0;
+}
+
+float4 ContactShadow(unity_v2f_deferred i, UnityLight light)
+{
+    float zdepth = SAMPLE_DEPTH_TEXTURE(_CameraDepthTexture, uv);
+    float3 worldPos = getPreciseWorldPosFromDepth(uv, zdepth);
+
+    float3 startPos = mul(_ViewMatrix, float4(worldPos, 1));
+    float4 startClipPos = mul(_CustomProjMatrix, float4(startPos.xyz, 1));
+    float3 startScreenPos = startClipPos.xyz / startClipPos.w;
+
+    float distance = 0.25f;
+
+#if defined (SPOT) || defined (POINT) || defined (POINT_COOKIE)
+    distance = min(distance, length(startPos - _LightPos.xyz));
+#endif
+
+    float3 endPos = mul(_ViewMatrix, float4(worldPos + light.dir * distance, 1)).xyz;
+    float4 endClipPos = mul(_CustomProjMatrix, float4(endPos.xyz, 1));
+    float3 endScreenPos = endClipPos.xyz / endClipPos.w;
+
+    float noise = bayer4x4(uv * _ScreenParams.xy + 16*_Time.y);
+
+    float shadow = 1.f;
+    const uint STEPS = 16;
+    float3 step = (endScreenPos - startScreenPos) / STEPS;
+
+    float3 rayPos = startScreenPos + step * (0.15 + noise);
+
+    for(int k=0; k<STEPS; k++)
+    {
+        if (rayPos.x < 0 || rayPos.x > 1 || rayPos.y < 0 || rayPos.y > 1 || rayPos.z >= 1)
+        {
+            break;
+        }
+
+        float sceneDepth = LinearEyeDepth(tex2D(_CameraDepthTexture, rayPos.xy).x);
+        float linearDepth = LinearEyeDepth(rayPos.z);
+
+        if(sceneDepth + 0.002 < linearDepth)
+        {
+            if(linearDepth < sceneDepth + 0.1)
+                shadow *= (k / STEPS);
+        }
+
+        rayPos += step;
+    }
+
+    return lerp(0.5, 1, shadow);
+}
 
 half4 CalculateLight (unity_v2f_deferred i)
 {
@@ -60,6 +137,8 @@ half4 CalculateLight (unity_v2f_deferred i)
     #endif
 
     UnityDeferredCalculateLightParams (i, wpos, uv, light.dir, atten, fadeDist);
+
+    atten = min(atten, ContactShadow(i, light));
 
     light.color = _LightColor.rgb * atten;
 

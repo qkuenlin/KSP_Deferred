@@ -1,1 +1,3 @@
 shaders/DeferredKSPhaders/Library/*
+DeferredKSP/bin/*
+DeferredKSP/obj/*

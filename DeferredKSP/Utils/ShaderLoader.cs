@@ -24,8 +24,14 @@ namespace Deferred
             replacementShaders = LoadAssetBundle("replacementshaders.shab");
             deferredShaders = LoadAssetBundle("deferredshaders", loadedTextures, computeShaders);
         }
+        
+        public static void Reload()
+        {
+            //replacementShaders = LoadAssetBundle("replacementshaders.shab");
+            deferredShaders = LoadAssetBundle("deferredshaders", null, computeShaders);
+        }
 
-        public Dictionary<string, Shader> LoadAssetBundle(string bundleName, Dictionary<string, Texture> texturesDictionary = null,
+        public static Dictionary<string, Shader> LoadAssetBundle(string bundleName, Dictionary<string, Texture> texturesDictionary = null,
                                                                              Dictionary<string, ComputeShader> computeShadersDictionary = null)
         {
             Dictionary<string, Shader> loadedShaders = new Dictionary<string, Shader>();
@@ -69,7 +75,7 @@ namespace Deferred
                 bundle.Unload(false);
                 www.Dispose();
             }
-
+            
             return loadedShaders;
         }
 

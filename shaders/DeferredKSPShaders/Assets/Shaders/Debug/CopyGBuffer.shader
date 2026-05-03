@@ -18,6 +18,9 @@
             #include "UnityCG.cginc"
 
             sampler2D _CameraGBufferTexture0, _CameraGBufferTexture1, _CameraGBufferTexture2, _CameraGBufferTexture3, _CameraDepthTexture, emissionCopyRT;
+
+            #include "../SSR/HiZTracing.cginc"
+
             int GbufferDebugMode;
 
             int logarithmicLightBuffer;
@@ -53,7 +56,7 @@
 
                 float depth = tex2Dlod(_CameraDepthTexture, float4(uv, 0.0, 0.0));
 
-                if (GbufferDebugMode < 7)
+                if (GbufferDebugMode < 9)
                 {
     #if defined(SHADER_API_GLES) || defined(SHADER_API_GLES3) || defined(SHADER_API_GLCORE)
                     if (depth == 1.0)
@@ -103,6 +106,31 @@
 
                     return float4(ambient, 1.0);
                 }
+                else if (GbufferDebugMode == 7)
+                {
+                    // Depth
+                    return float4(depth.xxx, 1.0);
+                }
+                else if (GbufferDebugMode == 8)
+                {
+                    // World Position
+                    #if defined(UNITY_REVERSED_Z)
+	                    float4 clipPos = float4(uv, 1-depth, 1.0);
+                    #else
+                        float4 clipPos = float4(uv, depth, 1.0);
+                    #endif
+
+	                clipPos.xyz = 2.0f * clipPos.xyz - 1.0f;
+
+                    float4 camPos = mul(unity_CameraInvProjection, clipPos);
+                    camPos.xyz /= camPos.w;
+
+	                float4 worldPos = mul(unity_CameraToWorld, camPos);
+
+                    worldPos.xyz = getPreciseWorldPosFromDepth(uv, depth);
+
+                    return float4(frac(worldPos.xyz), 1.0);
+                }                
                 else
                 {
                     // Reflection probe debug mode

@@ -26,7 +26,9 @@ namespace Deferred
             Emission,
             Ambient,
             Occlusion,
-            ReflectionProbe,
+            Depth,
+            WorldPosition,
+            ReflectionProbe
         }
 
         private void Awake()
@@ -42,6 +44,12 @@ namespace Deferred
             gbufferDisplayCommandBuffer = new CommandBuffer();
             gbufferDisplayCommandBuffer.name = "Deferred debug display CommandBuffer";
 
+            copyGBufferMaterial = new Material(ShaderLoader.DeferredShaders["Deferred/CopyGBuffer"]);
+            displayGBufferMaterial = new Material(ShaderLoader.DeferredShaders["Deferred/DisplayGBuffer"]);
+        }
+
+        public void ReloadeShader()
+        {
             copyGBufferMaterial = new Material(ShaderLoader.DeferredShaders["Deferred/CopyGBuffer"]);
             displayGBufferMaterial = new Material(ShaderLoader.DeferredShaders["Deferred/DisplayGBuffer"]);
         }
