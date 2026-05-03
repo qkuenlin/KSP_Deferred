@@ -345,13 +345,8 @@ namespace Deferred
         {
             if (cam == null) return;
 
-            Shader.SetGlobalMatrix("_ViewMatrix", cam.worldToCameraMatrix);
-            Shader.SetGlobalMatrix("_ProjMatrix", cam.projectionMatrix);
-            Shader.SetGlobalMatrix("_InvProjMatrix", cam.projectionMatrix.inverse);
-
-            Shader.SetGlobalMatrix("_InvViewMatrix", cam.cameraToWorldMatrix);
-            Shader.SetGlobalVector("_CameraPos", cam.transform.position);
-
+            Shader.SetGlobalMatrix("CustomViewMatrix", cam.worldToCameraMatrix);
+            
             var textureSpaceProjectionMatrix = new Matrix4x4();
             textureSpaceProjectionMatrix.SetRow(0, new Vector4(0.5f, 0f, 0f, 0.5f));
             textureSpaceProjectionMatrix.SetRow(1, new Vector4(0f, 0.5f, 0f, 0.5f));
@@ -385,10 +380,7 @@ namespace Deferred
             Matrix4x4 projectionMatrix = GL.GetGPUProjectionMatrix(cameraProjectionMatrix, false);
             textureSpaceProjectionMatrix *= projectionMatrix;
 
-            Shader.SetGlobalMatrix("_CustomProjMatrix", textureSpaceProjectionMatrix);
-            Shader.SetGlobalMatrix("_ViewProjMatrix", cam.projectionMatrix * cam.worldToCameraMatrix);
-
-            //Debug.Log($"[Deferred] Late Update camera pos {firstLocalCamera.transform.position}");
+            Shader.SetGlobalMatrix("CustomProjMatrix", textureSpaceProjectionMatrix);
         }
 
         public void OnDestroy()

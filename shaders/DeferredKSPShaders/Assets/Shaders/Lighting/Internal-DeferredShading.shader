@@ -41,22 +41,15 @@ CGPROGRAM
 #include "UnityGBuffer.cginc"
 #include "UnityStandardBRDF.cginc"
 #include "../IsNan.cginc"
-#include "../Replaced Shaders/NoiseSimplex.cginc"
 #include "../SSR/HiZTracing.cginc"
 
 sampler2D _CameraGBufferTexture0;
 sampler2D _CameraGBufferTexture1;
 sampler2D _CameraGBufferTexture2;
 
-float4x4 _ViewMatrix;
-float4x4 _ProjMatrix;
-float4x4 _InvViewMatrix;
-float4x4 _InvProjMatrix;
+float4x4 CustomViewMatrix;
 
-float3 _CameraPos;
-
-float4x4 _CustomProjMatrix;
-float4x4 _ViewProjMatrix;
+float4x4 CustomProjMatrix;
 
 float bayer4x4(float2 pixel)
 {
@@ -74,23 +67,30 @@ float bayer4x4(float2 pixel)
     return dither[index] / 16.0;
 }
 
-float4 ContactShadow(unity_v2f_deferred i, UnityLight light)
+float ContactShadow(float2 uv, UnityLight light)
 {
+    const float MAX_DEPTH = 100.f;
+    const float FADE = 25.f;
+
     float zdepth = SAMPLE_DEPTH_TEXTURE(_CameraDepthTexture, uv);
+    float depth = LinearEyeDepth(zdepth);
+    if(depth > 100)
+        return 1;
+
     float3 worldPos = getPreciseWorldPosFromDepth(uv, zdepth);
 
-    float3 startPos = mul(_ViewMatrix, float4(worldPos, 1));
-    float4 startClipPos = mul(_CustomProjMatrix, float4(startPos.xyz, 1));
+    float3 startPos = mul(CustomViewMatrix, float4(worldPos, 1));
+    float4 startClipPos = mul(CustomProjMatrix, float4(startPos.xyz, 1));
     float3 startScreenPos = startClipPos.xyz / startClipPos.w;
 
-    float distance = 0.25f;
+    float distance = 0.5f;
 
 #if defined (SPOT) || defined (POINT) || defined (POINT_COOKIE)
     distance = min(distance, length(startPos - _LightPos.xyz));
 #endif
 
-    float3 endPos = mul(_ViewMatrix, float4(worldPos + light.dir * distance, 1)).xyz;
-    float4 endClipPos = mul(_CustomProjMatrix, float4(endPos.xyz, 1));
+    float3 endPos = mul(CustomViewMatrix, float4(worldPos + light.dir * distance, 1)).xyz;
+    float4 endClipPos = mul(CustomProjMatrix, float4(endPos.xyz, 1));
     float3 endScreenPos = endClipPos.xyz / endClipPos.w;
 
     float noise = bayer4x4(uv * _ScreenParams.xy + 16*_Time.y);
@@ -108,7 +108,7 @@ float4 ContactShadow(unity_v2f_deferred i, UnityLight light)
             break;
         }
 
-        float sceneDepth = LinearEyeDepth(tex2D(_CameraDepthTexture, rayPos.xy).x);
+        float sceneDepth = LinearEyeDepth(SAMPLE_DEPTH_TEXTURE(_CameraDepthTexture, rayPos.xy));
         float linearDepth = LinearEyeDepth(rayPos.z);
 
         if(sceneDepth + 0.002 < linearDepth)
@@ -120,7 +120,12 @@ float4 ContactShadow(unity_v2f_deferred i, UnityLight light)
         rayPos += step;
     }
 
-    return lerp(0.5, 1, shadow);
+    // default shadows seem to be at 0.5, not 0;
+    shadow = lerp(0.5, 1, shadow);
+
+    float weight = saturate((depth - (MAX_DEPTH - FADE)) / (FADE));
+
+    return lerp(shadow, 1,  weight);
 }
 
 half4 CalculateLight (unity_v2f_deferred i)
@@ -138,7 +143,7 @@ half4 CalculateLight (unity_v2f_deferred i)
 
     UnityDeferredCalculateLightParams (i, wpos, uv, light.dir, atten, fadeDist);
 
-    atten = min(atten, ContactShadow(i, light));
+    atten = min(atten, ContactShadow(i.uv.xy, light));
 
     light.color = _LightColor.rgb * atten;
 
