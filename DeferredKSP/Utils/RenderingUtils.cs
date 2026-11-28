@@ -50,7 +50,14 @@ namespace Deferred
         {
             if (unifiedCameraMode == null)
             {
-                unifiedCameraMode = SystemInfo.graphicsDeviceVersion.Contains("Direct3D");
+                // KSP merges the near and far local cameras into "Camera 00" on D3D11, but keeps them split on other
+                // APIs, D3D12 included (-force-d3d12). Check which cameras actually exist once a scene with local
+                // cameras is loaded, otherwise the far camera "Camera 01" is left in forward rendering on D3D12.
+                if (FindCamera("Camera 00") == null)
+                    return SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Direct3D11;
+
+                unifiedCameraMode = FindCamera("Camera 01") == null;
+                Debug.Log($"[Deferred] Unified camera mode: {unifiedCameraMode.Value} ({SystemInfo.graphicsDeviceVersion})");
             }
             return unifiedCameraMode.Value;
         }
